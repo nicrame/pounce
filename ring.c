@@ -55,6 +55,13 @@ void ringAlloc(size_t len) {
 
 static size_t producer;
 
+size_t ringEnd(void) { return producer; }
+size_t ringOldest(void) { return producer > ring.len ? producer - ring.len : 0; }
+const char *ringAt(size_t pos) {
+	if (pos < ringOldest() || pos >= producer) return NULL;
+	return ring.lines[pos & (ring.len - 1)];
+}
+
 void ringProduce(const char *line) {
 	size_t i = producer++ & (ring.len - 1);
 	if (ring.lines[i]) free(ring.lines[i]);

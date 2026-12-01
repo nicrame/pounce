@@ -104,6 +104,10 @@ void clientFree(struct Client *client) {
 	activeDecr(client);
 	tls_close(client->tls);
 	tls_free(client->tls);
+	for (size_t i = 0; i < client->syncNamesLen; ++i)
+		free(client->syncNames[i]);
+	free(client->syncNames);
+	free(client->syncSent);
 	free(client);
 }
 
@@ -145,12 +149,42 @@ static void passRequired(struct Client *client) {
 	client->remove = true;
 }
 
+static void playbackStart(struct Client *client) {
+	if (clock_gettime(CLOCK_MONOTONIC, &client->playbackUntil))
+		err(EX_OSERR, "clock_gettime");
+	client->playbackUntil.tv_sec += playbackDelay;
+}
+
+void clientSyncName(struct Client *client, const char *channel) {
+	if (!client->playbackSync) return;
+	char **names = realloc(client->syncNames,
+		(client->syncNamesLen + 1) * sizeof(*names));
+	if (!names) err(EX_OSERR, "realloc");
+	client->syncNames = names;
+	client->syncNames[client->syncNamesLen] = strdup(channel);
+	if (!client->syncNames[client->syncNamesLen++]) err(EX_OSERR, "strdup");
+}
+
 static void maybeSync(struct Client *client) {
 	if (client->need == NeedPass) passRequired(client);
 	if (!client->need) {
+		/* Out-of-order replies cannot carry monotonic consumer positions. */
+		client->playbackSync = playbackDelay &&
+			!(client->caps & (CapConsumer | CapServerTime));
+		client->syncScan = ringEnd();
 		stateSync(client);
 		if (client->setPos) ringSet(client->consumer, client->setPos);
 		activeIncr(client);
+		if (playbackDelay) {
+			playbackStart(client);
+			if (client->syncNamesLen) {
+				if (clock_gettime(CLOCK_MONOTONIC, &client->namesUntil))
+					err(EX_OSERR, "clock_gettime");
+				client->namesUntil.tv_sec += 30;
+				client->playbackUntil = client->namesUntil;
+				client->playbackUntil.tv_sec += playbackDelay;
+			}
+		}
 	}
 }
 
@@ -723,11 +757,7 @@ static const char *filterTags(const char *line) {
 	return (sp ? sp + 1 : NULL);
 }
 
-void clientConsume(struct Client *client) {
-	struct timeval time;
-	const char *line = ringPeek(&time, client->consumer);
-	if (!line) return;
-
+static const char *clientFilter(struct Client *client, const char *line) {
 	enum Cap diff = client->caps ^ (clientCaps | stateCaps);
 	if (diff & CapEchoMessage) {
 		line = filterEchoMessage(client, line);
@@ -739,6 +769,68 @@ void clientConsume(struct Client *client) {
 		if (!Filters[i]) continue;
 		if (diff & (1 << i)) line = Filters[i](line);
 	}
+	return line;
+}
+
+/* Scan only new server replies, never advance the persistent consumer here. */
+void clientSyncScan(struct Client *client) {
+	if (!client->playbackSync || client->remove) return;
+	struct timespec now;
+	if (clock_gettime(CLOCK_MONOTONIC, &now)) err(EX_OSERR, "clock_gettime");
+	if (client->syncNamesLen &&
+		(now.tv_sec > client->namesUntil.tv_sec ||
+		(now.tv_sec == client->namesUntil.tv_sec && now.tv_nsec >= client->namesUntil.tv_nsec))) {
+		warnx("playback: NAMES synchronization timed out");
+		for (size_t i = 0; i < client->syncNamesLen; ++i) free(client->syncNames[i]);
+		client->syncNamesLen = 0;
+		playbackStart(client);
+	}
+	if (client->syncScan < ringOldest()) client->syncScan = ringOldest();
+	for (; client->syncScan < ringEnd(); ++client->syncScan) {
+		const char *line = ringAt(client->syncScan);
+		if (!line) continue;
+		/* NAMES, channel MODE and channel creation time. */
+		bool end = !wordcmp(line, 0, "366");
+		if (!end && wordcmp(line, 0, "353") && wordcmp(line, 0, "324") &&
+			wordcmp(line, 0, "329")) continue;
+		if (wordcmp(line, 1, stateNick())) continue;
+		const char *filtered = clientFilter(client, line);
+		if (!filtered) continue;
+		clientFormat(client, "%s\r\n", filtered);
+		if (client->remove) return;
+		if (client->syncSentLen == client->syncSentCap) {
+			client->syncSentCap = client->syncSentCap ? 2 * client->syncSentCap : 16;
+			size_t *sent = realloc(client->syncSent, client->syncSentCap * sizeof(*sent));
+			if (!sent) err(EX_OSERR, "realloc");
+			client->syncSent = sent;
+		}
+		client->syncSent[client->syncSentLen++] = client->syncScan;
+		if (end) {
+			for (size_t i = 0; i < client->syncNamesLen; ++i) {
+				if (wordcmp(line, 2, client->syncNames[i])) continue;
+				free(client->syncNames[i]);
+				client->syncNames[i] = client->syncNames[--client->syncNamesLen];
+				if (!client->syncNamesLen) playbackStart(client);
+				break;
+			}
+		}
+	}
+}
+
+void clientConsume(struct Client *client) {
+	struct timeval time;
+	const char *line = ringPeek(&time, client->consumer);
+	if (!line) return;
+	size_t pos = ringPos(client->consumer);
+	while (client->syncSentRead < client->syncSentLen &&
+		client->syncSent[client->syncSentRead] < pos) ++client->syncSentRead;
+	if (client->syncSentRead < client->syncSentLen &&
+		client->syncSent[client->syncSentRead] == pos) {
+		++client->syncSentRead;
+		ringConsume(NULL, client->consumer);
+		return;
+	}
+	line = clientFilter(client, line);
 	if (!line) {
 		ringConsume(NULL, client->consumer);
 		return;

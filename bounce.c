@@ -54,6 +54,22 @@
 #include "bounce.h"
 
 bool verbose;
+int playbackDelay;
+
+/* Return the remaining delay in milliseconds, rounded up for poll(). */
+static int playbackWait(const struct Client *client) {
+	if (!playbackDelay) return 0;
+	struct timespec now;
+	if (clock_gettime(CLOCK_MONOTONIC, &now))
+		err(EX_OSERR, "clock_gettime");
+	if (now.tv_sec > client->playbackUntil.tv_sec ||
+		(now.tv_sec == client->playbackUntil.tv_sec &&
+		 now.tv_nsec >= client->playbackUntil.tv_nsec)) return 0;
+	long sec = client->playbackUntil.tv_sec - now.tv_sec;
+	long ns = client->playbackUntil.tv_nsec - now.tv_nsec;
+	if (ns < 0) { sec--; ns += 1000000000L; }
+	return (int)(sec * 1000 + (ns + 999999L) / 1000000L);
+}
 
 static volatile sig_atomic_t signals[NSIG];
 static void signalHandler(int signal) {
@@ -175,6 +191,7 @@ int main(int argc, char *argv[]) {
 		{ .val = '!', .name = "insecure", no_argument },
 		{ .val = 'A', .name = "local-ca", required_argument },
 		{ .val = 'C', .name = "local-cert", required_argument },
+		{ .val = 'D', .name = "playback-delay", required_argument },
 		{ .val = 'H', .name = "local-host", required_argument },
 		{ .val = 'K', .name = "local-priv", required_argument },
 		{ .val = 'N', .name = "no-names", no_argument },
@@ -219,6 +236,14 @@ int main(int argc, char *argv[]) {
 			break; case '!': insecure = true;
 			break; case 'A': caPath = optarg; clientCaps |= CapSASL;
 			break; case 'C': snprintf(certPath, sizeof(certPath), "%s", optarg);
+			break; case 'D': {
+				char *end;
+				errno = 0;
+				long value = strtol(optarg, &end, 10);
+				if (errno || end == optarg || *end || value < 0 || value > 300)
+					errx(EX_USAGE, "invalid playback-delay: %s", optarg);
+				playbackDelay = (int)value;
+			}
 			break; case 'H': bindHost = optarg;
 			break; case 'K': snprintf(privPath, sizeof(privPath), "%s", optarg);
 			break; case 'N': stateNoNames = true;
@@ -385,18 +410,36 @@ int main(int argc, char *argv[]) {
 	};
 	for (;;) {
 		enum Need needs = 0;
+		int timeout = -1;
 		time_t now = time(NULL);
 		for (size_t i = clientIndex; i < event.len; ++i) {
 			struct Client *client = event.clients[i];
 			event.fds[i].events = POLLIN;
 			needs |= client->need;
 			if (client->need) continue;
+			clientSyncScan(client);
+			int wait = playbackWait(client);
+			if (!wait) client->playbackSync = false;
+			if (client->remove) {
+				clientFree(client);
+				eventRemove(i--);
+				continue;
+			}
+			if (client->syncNamesLen && wait > playbackDelay * 1000)
+				wait -= playbackDelay * 1000;
+			if (wait > 0) {
+				if (timeout < 0 || wait < timeout) timeout = wait;
+				continue;
+			}
 			if (ringDiff(client->consumer) || now - client->idle >= IdleTime) {
 				event.fds[i].events |= POLLOUT;
 			}
 		}
 
-		int ready = poll(event.fds, event.len, (needs ? NeedTime * 1000 : -1));
+		if (needs && (timeout < 0 || timeout > NeedTime * 1000)) {
+			timeout = NeedTime * 1000;
+		}
+		int ready = poll(event.fds, event.len, timeout);
 		if (ready < 0 && errno != EINTR) err(EX_IOERR, "poll");
 
 		if (needs) {

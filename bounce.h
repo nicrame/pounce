@@ -33,6 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 #include <sysexits.h>
 #include <tls.h>
 
@@ -187,6 +188,9 @@ size_t ringConsumer(const char *name);
 void ringSet(size_t consumer, size_t pos);
 size_t ringPos(size_t consumer);
 size_t ringDiff(size_t consumer);
+size_t ringEnd(void);
+size_t ringOldest(void);
+const char *ringAt(size_t pos);
 const char *ringPeek(struct timeval *time, size_t consumer);
 const char *ringConsume(struct timeval *time, size_t consumer);
 void ringInfo(void);
@@ -228,6 +232,14 @@ struct Client {
 	struct tls *tls;
 	time_t time;
 	time_t idle;
+	struct timespec playbackUntil;
+	struct timespec namesUntil;
+	bool playbackSync;
+	size_t syncScan;
+	char **syncNames;
+	size_t syncNamesLen;
+	size_t *syncSent;
+	size_t syncSentLen, syncSentCap, syncSentRead;
 	enum Need need;
 	enum Cap caps;
 	size_t consumer;
@@ -235,6 +247,7 @@ struct Client {
 	char buf[MessageCap];
 	size_t len;
 };
+extern int playbackDelay;
 extern enum Cap clientCaps;
 extern char *clientOrigin;
 extern char *clientPass;
@@ -247,6 +260,8 @@ void clientSend(struct Client *client, const char *ptr, size_t len);
 void clientFormat(struct Client *client, const char *format, ...)
 	__attribute__((format(printf, 2, 3)));
 void clientConsume(struct Client *client);
+void clientSyncName(struct Client *client, const char *channel);
+void clientSyncScan(struct Client *client);
 void clientGetMarker(struct Client *client, const char *target);
 
 extern bool stateNoNames;

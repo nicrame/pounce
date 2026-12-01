@@ -11,6 +11,7 @@
 .Op Fl NTev
 .Op Fl A Ar local-ca
 .Op Fl C Ar local-cert
+.Op Fl D Ar seconds
 .Op Fl H Ar local-host
 .Op Fl K Ar local-priv
 .Op Fl P Ar local-port
@@ -244,6 +245,18 @@ starts with
 or
 .Ql \&../ .
 The file is truncated after loading.
+.
+.It Fl D Ar seconds | Cm playback-delay Ar seconds
+Delay delivery of buffered messages to each newly connected client
+for the specified number of seconds after initial state synchronization.
+The range is 0 to 300 seconds, with a default of 0 (no delay).
+For clients without the server-time or causal.agency/consumer capabilities,
+fresh NAMES and channel MODE replies are delivered before the backlog.
+The delay starts after the last expected end-of-NAMES reply, or after a
+30-second synchronization timeout.
+Already delivered replies are skipped during normal buffer consumption.
+Other buffered messages, including private messages, remain delayed.
+Other clients and the upstream connection are not paused by the timer.
 .
 .It Fl s Ar size | Cm size Ar size
 Set the number of messages contained in the buffer to

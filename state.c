@@ -475,6 +475,7 @@ void stateSync(struct Client *client) {
 			clientGetMarker(client, chan->name);
 		}
 		if (stateNoNames) continue;
+		clientSyncName(client, chan->name);
 		serverEnqueue("NAMES %s\r\n", chan->name);
 	}
 }
