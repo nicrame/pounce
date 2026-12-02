@@ -28,7 +28,7 @@ describes how to use it.
 It is much easier to read those now, and GitHub also format them correctly.
 
 
-Below is the oryginal reademe (readme.7 file) contents:
+Below is the oryginal reademe (readme.7 file) content:
 
 ---
 
