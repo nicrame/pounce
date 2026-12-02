@@ -27,6 +27,11 @@ describes how to use it.
 * 30.11.2026 - Conver QUIRKS.7 and README.7 documents to MD format.
 It is much easier to read those now, and GitHub also format them correctly.
 
+
+Below is the oryginal reademe (readme.7 file) contents:
+
+---
+
 README(7) - Miscellaneous Information Manual
 
 # NAME
