@@ -7,26 +7,29 @@ Because of the way I use it, I had to make some changes that will make things
 easier for me. Some of them (but not all) were made with help of AI.
 
 Here is the list of changes that are made in this fork:
+
 * 02.12.2026 - Add description and changelog to README.MD, and example.config.
-Since I'm planning to add some more changes i think i should list them here.
-Also i've created example.config file, that can be used to understand,
-and create own .conf files used by the pounce bouncer.
+  Since I'm planning to add some more changes i think i should list them here.
+  Also i've created example.config file, that can be used to understand,
+  and create own .conf files used by the pounce bouncer.
 
 * 01.12.2026 - Add playback-delay option.
-Delay delivery of buffered messages to each newly connected client 
-for the specified number of seconds after initial state synchronization.
-For clients without the server-time or causal.agency/consumer capabilities,
-fresh NAMES and channel MODE replies are delivered before the backlog.
+  Delay delivery of buffered messages to each newly connected client 
+  for the specified number of seconds after initial state synchronization.
+  For clients without the server-time or causal.agency/consumer capabilities,
+  fresh NAMES and channel MODE replies are delivered before the backlog.
 
-The reason for that is when i use some older IRC clients, that are not IRCv3
-compatible, so for example receiving history messages from channels didn't work.
+  The reason for that is that I use some older IRC clients, that are not IRCv3
+  compatible, so for example receiving history messages from channels didn't
+  work (they were sent from pounce, but ignored by clients due to still waiting
+  for channel sync with receiving nicknames list first).
 
-So the playback-delay (-D argument) was added. The manual (pounce.1 file)
-describes how to use it.
+  So the playback-delay (-D argument) was added. The manual (pounce.1 file)
+  describes how to use it. With "0" option it can be disabled so it will work
+  fine with newer clients.
 
 * 30.11.2026 - Conver QUIRKS.7 and README.7 documents to MD format.
-It is much easier to read those now, and GitHub also format them correctly.
-
+  It is much easier to read those now, and GitHub also format them correctly.
 
 Below is the oryginal reademe (readme.7 file) content:
 
@@ -128,9 +131,9 @@ FreeBSD,
 Linux and macOS
 are also supported.
 
-	./configure
-	make all
-	sudo make install
+    ./configure
+    make all
+    sudo make install
 
 If installing
 **libtls**
@@ -152,7 +155,7 @@ for
 **./configure**
 to find it.
 
-	PKG_CONFIG_PATH=/usr/local/lib/pkgconfig ./configure
+    PKG_CONFIG_PATH=/usr/local/lib/pkgconfig ./configure
 
 On
 OpenBSD
